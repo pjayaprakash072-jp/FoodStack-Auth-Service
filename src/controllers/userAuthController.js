@@ -1,15 +1,14 @@
 const User = require('../models/UserAuth')
+const Outbox = require('../models/Outbox');
+const mongoose = require('mongoose')
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto')
-const { 
-    sendWelcomeEmail, 
-    sendVerificationEmail} = require('../utils/email');
-const {publishMessage} = require('../utils/kafka/producer')
+const {sendVerificationEmail} = require('../utils/email');
 const {KAFKA_TOPICS} = require('../utils/kafka/topics')
 const sendEmailJob = require('../services/emailProducer')
 const {setCache} = require('../utils/cache')
 const jwt = require("jsonwebtoken")
-const sendWhatsAppMessage = require('../utils/whatsapp')
+// const sendWhatsAppMessage = require('../utils/whatsapp')
 const {
     createUser,
     getUser
@@ -17,21 +16,24 @@ const {
 
 const useQueues = false;
 const createUserAuth = async(req,res)=>{
+
+    const session = await mongoose.startSession();
     try{
         const {
             name,
-            email,
+            email:email1,
             password,
             phone
         } = req.body;
-        if(!name || !email|| !password){
+        if(!name || !email1|| !password){
             return res.status(400).json(
                 {
                     message:"Name, email and password are required!"
                 }
             )
         }
-        const existingUser = await User.findOne({email:email.toLowerCase()});
+        const email = email1.trim().toLowerCase();
+        const existingUser = await User.findOne({email});
         if(existingUser){
             return res.status(400).json(
                 {
@@ -44,53 +46,78 @@ const createUserAuth = async(req,res)=>{
         const verificationTokenExpires = new Date(
             Date.now()+ 10*60*1000
         )
-        const user = new User(
-            {
-                name,
-                email:email.toLowerCase(),
-                password:hashedPassword,
-                phone,
-                authProvider:"local",
-                emailVerificationToken:verificationToken,
-                emailVerificationExpires:verificationTokenExpires,
-                registrationStatus:"PENDING"
+        const verificationURL = `${process.env.FRONTEND_URL_CLIENT}/verify-email/${verificationToken}`
+
+        const regEventId = crypto.randomUUID();
+        const emailEventId = crypto.randomUUID();
+        let savedUser ;
+        await session.withTransaction(
+            async ()=>{
+
+                const [user] = await User.create(
+                    [
+                        {
+                            name,
+                            email,
+                            password:hashedPassword,
+                            phone,
+                            authProvider:"local",
+                            emailVerificationToken:verificationToken,
+                            emailVerificationExpires:verificationTokenExpires,
+                            registrationStatus:"PENDING"
+                        }
+                    ],
+                    {session}
+                );
+
+                savedUser = user;
+
+                const registrationEvent = {
+                    eventId: regEventId,
+                    eventType:"USER_REGISTRATION_REQUESTED",
+                    authId:user._id.toString(),
+                    occurredAt: new Date().toISOString(),
+                    data:{
+                        name,
+                        email,
+                        phone,
+                    }
+                }
+                const emailEvent = {
+                    eventId: emailEventId,
+                    eventType:"VERIFY_EMAIL",
+                    occurredAt: new Date().toISOString(),
+                    data:{
+                        name,
+                        email,
+                        verificationURL
+                    }
+                }
+                await Outbox.create(
+                    [
+                        {
+                            eventId: registrationEvent.eventId,
+                            topic: KAFKA_TOPICS.USER_REG_REQ,
+                            payload:registrationEvent
+                        },
+                        {
+                            eventId: emailEvent.eventId,
+                            topic: KAFKA_TOPICS.EMAIL_REQUESTS,
+                            payload:emailEvent
+                        }
+                    ],
+                    {session}
+                )
             }
         )
         // const response = await createUser({name,email,phone},user._id);
-        await user.save();
-        await publishMessage(
-            KAFKA_TOPICS.USER_REG_REQ,{
-                eventId:crypto.randomUUID(),
-                eventType:"USER_REGINSTRATION_REQUESTED",
-                authId:user._id.toString(),
-                occuredAt: new Date().toISOString(),
-                data:{
-                    name,
-                    email,
-                    phone,
-                }
-            }
-        )
-        const verificationURL = `${process.env.FRONTEND_URL_CLIENT}/verify-email/${verificationToken}`
-        await publishMessage(
-            KAFKA_TOPICS.EMAIL_REQUESTS,
+        res.status(202).json(
             {
-                eventId:crypto.randomUUID(),
-                eventType:"VERIFY_EMAIL",
-                data:{
-                    email,
-                    name,
-                    verificationURL
-                }
+                message:"user Created Successfull! Please Verify email",
+                registrationStatus:savedUser.registrationStatus,
+                authId:savedUser._id
             }
         )
-    res.status(202).json(
-        {
-            message:"user Created Successfull! Please Verify email",
-            registrationStatus:user.registrationStatus,
-            authId:user._id
-        }
-    )
     }catch(err){
         console.log("Error",err);
         res.status(500).json(
@@ -99,6 +126,8 @@ const createUserAuth = async(req,res)=>{
                 error:err.message
             }
         )
+    }finally{
+        await session.endSession();
     }
 }
 
