@@ -9,7 +9,7 @@ const {connectProducer} = require('./src/utils/kafka/producer')
 const {connectConsumer} = require('./src/utils/kafka/consumer');
 const {createTopics} = require('./src/utils/kafka/createTopics')
 const {CONSUMER_TOPICS} = require('./src/utils/kafka/topics');
-
+const processOutbox = require('./src/workers/outboxWorker')
 
 const PORT = process.env.PORT || 5000
 const startServer =async ()=>{
@@ -19,7 +19,13 @@ const startServer =async ()=>{
 
         await createTopics();
         await connectProducer();
-        await connectConsumer(Object.values(CONSUMER_TOPICS))
+        await connectConsumer(Object.values(CONSUMER_TOPICS));
+        processOutbox()
+        .catch(err=> {
+                console.error("Outbox worker stopped.",err); 
+                process.exit(1);
+            }
+        )
         app.listen(PORT,()=>{
             console.log(`Server is running at port ${PORT}`)
         })
