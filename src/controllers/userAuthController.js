@@ -97,11 +97,13 @@ const createUserAuth = async(req,res)=>{
                     [
                         {
                             eventId: registrationEvent.eventId,
+                            eventType:registrationEvent.eventType,
                             topic: KAFKA_TOPICS.USER_REG_REQ,
                             payload:registrationEvent
                         },
                         {
                             eventId: emailEvent.eventId,
+                            eventType:emailEvent.eventType,
                             topic: KAFKA_TOPICS.EMAIL_REQUESTS,
                             payload:emailEvent
                         }
