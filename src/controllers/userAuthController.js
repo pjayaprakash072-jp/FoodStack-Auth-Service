@@ -106,7 +106,10 @@ const createUserAuth = async(req,res)=>{
                             payload:emailEvent
                         }
                     ],
-                    {session}
+                    {
+                        session,
+                        ordered:true
+                    }
                 )
             }
         )
