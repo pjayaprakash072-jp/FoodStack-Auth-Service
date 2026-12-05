@@ -40,7 +40,7 @@ const outboxSchema = new mongoose.Schema(
       default:null
     },
     publishedAt:{
-      type:String,
+      type:Date,
       default:null
     }
   },
