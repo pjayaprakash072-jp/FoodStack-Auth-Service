@@ -54,7 +54,7 @@ const createUserAuth = async(req,res)=>{
         await session.withTransaction(
             async ()=>{
 
-                const [user] = await User.create(
+                const [user] = await User.create(       // we used the [name] ie in [] because we can create many documents at a time in mongodb.
                     [
                         {
                             name,
