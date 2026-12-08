@@ -4,7 +4,7 @@ const producer = kafka.producer();
 
 const connectProducer = async()=>{
   try {
-    await producer.connect();
+    await producer.connect(); 
     console.log("Kafka producer connected successfully!")
   } catch (error) {
     console.log("Kafka producer connection Error.",error);
@@ -14,16 +14,15 @@ const connectProducer = async()=>{
 
 const publishMessage = async(topic,msg)=>{
   try {
-    const { eventType, eventId, ...message}= msg;
     await producer.send(
       {
         topic,
         messages:[
           {
-            key:eventId?eventId : undefined,
-            value: JSON.stringify(message),
+            key:msg.eventId,
+            value: JSON.stringify(msg),
             headers:{
-              eventType,
+              eventType:msg.eventType,
               version:"1"
             }
           }
